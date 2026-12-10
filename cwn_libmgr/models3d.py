@@ -184,8 +184,8 @@ def analyse(parts_root: Path, lib_folder: Path, index: ModelIndex, kicad_version
     return plan
 
 
-def apply_rewrites(plan: dict, log=print, backup_zip: Path = None) -> int:
-    """Edit footprint files. Originals go into a ZIP backup first."""
+def apply_rewrites(plan: dict, log=print, backup_zip: Path = None, what="footprint file(s)") -> int:
+    """Edit footprint/board files. Originals go into a ZIP backup first."""
     if not plan["rewrites"]:
         return 0
     backup_zip = backup_zip or (paths.BACKUP_DIR / datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -208,5 +208,5 @@ def apply_rewrites(plan: dict, log=print, backup_zip: Path = None) -> int:
                 tmp.write_text(new_text, encoding="utf-8", newline="\n")
                 os.replace(tmp, fp)
                 n += 1
-    log(f"    Fixed 3D paths in {n} footprint file(s) (backup: {backup_zip})", "ok")
+    log(f"    Fixed 3D paths in {n} {what} (backup: {backup_zip})", "ok")
     return n

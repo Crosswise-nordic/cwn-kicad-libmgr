@@ -1,6 +1,7 @@
 """High-level operations used by both the GUI and the command line."""
 
 import threading
+from datetime import datetime
 from pathlib import Path
 
 from . import catalog, github, kicad_config, models3d, paths, setup_pc
@@ -168,6 +169,58 @@ class Engine:
             paths.save_settings(s)
         # keep vars found on an earlier run even if this run only looked at some files
         return {**lib_vars, **env}
+
+    def fix_boards(self, folder, dry_run=False) -> dict:
+        """Repair 3D model paths inside the boards below `folder` (see boards.py)."""
+        from . import boards
+        log = self.log
+        folder = Path(folder)
+        log(f"\n== 3D paths in boards under {folder} ==", "head")
+        log("  Indexing 3D models in the parts folder ...", "muted")
+        index = models3d.ModelIndex(self.root)
+        model_vars = paths.load_settings().get("model_vars", {})
+        fixer = boards.BoardFixer(self.root, index, self.ver, model_vars, paths.find_share_root())
+        files = list(boards.board_files(folder, skip=[self.root]))
+        log(f"  {len(files)} board(s) found", "muted")
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        backup = paths.BACKUP_DIR / stamp / "boards_before_3d_fix.zip"
+        tot = {"boards": len(files), "changed": 0, "paths": 0, "missing": 0, "open": [], "backup": None}
+        for i, pcb in enumerate(files):
+            if self.cancel.is_set():
+                break
+            self.progress(i, len(files))
+            name = pcb.relative_to(folder) if folder in pcb.parents else pcb
+            if boards.is_open(pcb):
+                tot["open"].append(pcb)
+                log(f"  {name}: open in KiCad, skipped - close it and run again", "warn")
+                continue
+            plan = fixer.analyse(pcb)
+            nfix = sum(len(v) for v in plan["rewrites"].values())
+            if not nfix and not plan["missing"]:
+                continue
+            msg = f"  {name}: {plan['ok']} OK"
+            if nfix:
+                msg += f", {nfix} path(s) {'to fix' if dry_run else 'fixed'}"
+            if plan["missing"]:
+                msg += f", {len(plan['missing'])} model(s) not found"
+            log(msg, "warn" if plan["missing"] else "")
+            for _f, p in plan["missing"][:3]:
+                log(f"      not found: {p}", "muted")
+            if len(plan["missing"]) > 3:
+                log(f"      ... and {len(plan['missing']) - 3} more", "muted")
+            tot["paths"] += nfix
+            tot["missing"] += len(plan["missing"])
+            if nfix:
+                tot["changed"] += 1
+                if not dry_run:
+                    models3d.apply_rewrites(plan, lambda *a: None, backup_zip=backup, what="board(s)")
+                    tot["backup"] = backup
+        verb = "to fix" if dry_run else "fixed"
+        log(f"  {tot['boards']} board(s) checked: {tot['paths']} path(s) in {tot['changed']} board(s) {verb}, "
+            f"{tot['missing']} model(s) not found anywhere, {len(tot['open'])} open board(s) skipped.", "ok")
+        if tot["backup"]:
+            log(f"  Originals saved in {tot['backup']}", "muted")
+        return tot
 
     def _legacy_vars(self, have: dict) -> dict:
         """Old names that boards made on earlier PCs / KiCad versions still use.

@@ -41,6 +41,7 @@ wxPython, and the program must run on what a fresh PC has. Run `run_libmgr.pyw`.
 | **ZIP import** | Drop part ZIPs (SamacSys, Ultra Librarian, SnapEDA, Würth single parts) on the window. Parts are merged into one library (default `CrossWise_Parts`) with one symbol file, one `.pretty` and one `.3dshapes` folder. The symbol's Footprint field and the footprint's 3D model are linked automatically. A ZIP with a whole library is unpacked as a library of its own. |
 | **Templates** | Sets `KICAD_USER_TEMPLATE_DIR` and `CROSSWISE_LIB`, so the JLCPCB templates and the CrossWise library/worksheet show up. |
 | **Clean up** | Lists nested git clones, duplicate footprint folders, `.bak` files, empty and unregistered folders. Ticked items go to the Recycle Bin. |
+| **3D paths in boards** | *Clean up → Fix 3D paths in boards…* checks every `.kicad_pcb` below a folder you pick. Boards keep their own copy of each footprint, so old paths survive there. Old variable names become current ones (`WE_3DMODELS_DIR` → `WE_3DMODEL_DIR`, `KICAD9_3DMODEL_DIR` → `KICAD10_3DMODEL_DIR`), and old-PC paths are pointed at the file in `KiCAD_parts`. It shows what it will change and asks first. Boards open in KiCad are skipped. Originals are zipped to `%APPDATA%\CrossWiseLibMgr\backups`. |
 
 The list of libraries is shared in `KiCAD_parts/cwn_libraries.json`. Per-PC settings are in `%APPDATA%\CrossWiseLibMgr\settings.json`.
 Backups of KiCad's tables are in `%APPDATA%\CrossWiseLibMgr\backups`.

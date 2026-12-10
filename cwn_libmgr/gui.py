@@ -232,6 +232,11 @@ class Frame(wx.Frame):
         b = wx.Button(pg, label="Check 3D models (no changes)")
         b.Bind(wx.EVT_BUTTON, self._on_check_models)
         r.Add(b, 0, wx.RIGHT, 6)
+        b = wx.Button(pg, label="Fix 3D paths in boards…")
+        b.SetToolTip("Repairs 3D model paths inside existing .kicad_pcb files, e.g. boards made on an older PC. "
+                     "Shows what it will change first; originals are backed up.")
+        b.Bind(wx.EVT_BUTTON, self._on_fix_boards)
+        r.Add(b, 0, wx.RIGHT, 6)
         s.Add(r, 0, wx.ALL, 6)
         pg.SetSizer(s)
         return pg
@@ -657,6 +662,35 @@ class Frame(wx.Frame):
 
     def _on_check_models(self, _e):
         self.run(lambda: self.engine().fix_models(dry_run=True))
+
+    def _on_fix_boards(self, _e):
+        start = self.settings.get("boards_folder") or str(paths.find_share_root() or self.root.parent)
+        with wx.DirDialog(self, "Folder with your KiCad projects (all boards below it are checked)",
+                          defaultPath=start, style=wx.DD_DEFAULT_STYLE | wx.DD_DIR_MUST_EXIST) as dlg:
+            if dlg.ShowModal() != wx.ID_OK:
+                return
+            folder = Path(dlg.GetPath())
+        self.settings["boards_folder"] = str(folder)
+        self._save_settings()
+        result = {}
+
+        def check():
+            result.update(self.engine().fix_boards(folder, dry_run=True))
+
+        def ask():
+            if not result or not result.get("paths"):
+                self.log("  Nothing to fix.", "ok")
+                return
+            text = (f"Fix {result['paths']} 3D path(s) in {result['changed']} board(s)?\n\n"
+                    "The boards are edited in place. The originals are saved in a backup ZIP first. "
+                    "Close these boards in KiCad before you continue, or KiCad will overwrite the fix "
+                    "when you save.")
+            if result["open"]:
+                text += f"\n\n{len(result['open'])} board(s) open in KiCad are skipped."
+            if wx.MessageBox(text, APP_NAME, wx.YES_NO | wx.ICON_QUESTION, self) == wx.YES:
+                self.run(lambda: self.engine().fix_boards(folder))
+
+        self.run(check, done=ask)
 
 
 class _ZipDrop(wx.FileDropTarget):
