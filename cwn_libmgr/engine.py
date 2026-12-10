@@ -161,12 +161,31 @@ class Engine:
         for var, d in known.items():
             env.setdefault(var, str(d))
         lib_vars = paths.load_settings().get("model_vars", {})
+        env.update(self._legacy_vars({**lib_vars, **env}))
         if not dry_run:
             s = paths.load_settings()
             s["model_vars"] = {**lib_vars, **env}
             paths.save_settings(s)
         # keep vars found on an earlier run even if this run only looked at some files
         return {**lib_vars, **env}
+
+    def _legacy_vars(self, have: dict) -> dict:
+        """Old names that boards made on earlier PCs / KiCad versions still use.
+
+        Boards keep their own copy of each footprint, so the library fix doesn't reach them.
+        - Older Würth libraries used ${WE_3DMODELS_DIR} (with an S).
+        - Boards from older KiCad versions use ${KICAD6..9_3DMODEL_DIR}; point those at the
+          3D models of the KiCad version in use.
+        """
+        out = {}
+        if "WE_3DMODEL_DIR" in have:
+            out["WE_3DMODELS_DIR"] = have["WE_3DMODEL_DIR"]
+        share = paths.kicad_share_3d(self.ver)
+        major = int(self.ver.split(".")[0])
+        if share.is_dir():
+            for n in range(6, major):
+                out[f"KICAD{n}_3DMODEL_DIR"] = str(share)
+        return out
 
     # ── GitHub ───────────────────────────────────────────────────────────────
 

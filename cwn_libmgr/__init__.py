@@ -5,4 +5,4 @@ needs KiCad and the synced SharePoint folder.
 """
 
 APP_NAME = "CrossWise Library Manager"
-VERSION = "5.0.0"
+VERSION = "5.0.1"

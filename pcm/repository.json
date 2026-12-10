@@ -9,8 +9,8 @@
   },
   "packages": {
     "url": "https://raw.githubusercontent.com/Crosswise-nordic/cwn-kicad-libmgr/main/pcm/packages.json",
-    "sha256": "0e9d1b8b0aec3a930fd935263b0ee7d60e502ff609b6f5ec8e174b1694bbfa71",
-    "update_timestamp": 1796898173,
-    "update_time_utc": "2026-12-10 10:22:53"
+    "sha256": "2ba8f4d67bfa66e69bfa4743de6fc2ecd257ebd0f86456e8153eca6ec88d5fbc",
+    "update_timestamp": 1796901652,
+    "update_time_utc": "2026-12-10 11:20:52"
   }
 }
