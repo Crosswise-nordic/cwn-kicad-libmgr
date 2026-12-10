@@ -1,0 +1,44 @@
+{
+  "packages": [
+    {
+      "name": "CrossWise Library Manager",
+      "description": "Installs and updates CrossWise Nordic footprint, symbol and 3D libraries.",
+      "description_full": "Registers every library in the shared CrossWise KiCAD_parts folder, downloads and updates vendor libraries from GitHub (Würth Elektronik, Espressif and more) without Git, repairs 3D model links, imports part ZIPs from SamacSys, Ultra Librarian and SnapEDA, and sets up the CrossWise project templates. Adds a toolbar button to the PCB editor.",
+      "identifier": "com.crosswisenordic.library-manager",
+      "type": "plugin",
+      "author": {
+        "name": "CrossWise Nordic",
+        "contact": {
+          "web": "https://www.crosswisenordic.com"
+        }
+      },
+      "maintainer": {
+        "name": "CrossWise Nordic",
+        "contact": {
+          "web": "https://www.crosswisenordic.com"
+        }
+      },
+      "license": "MIT",
+      "resources": {
+        "homepage": "https://github.com/Crosswise-nordic/cwn-kicad-libmgr"
+      },
+      "tags": [
+        "library",
+        "libraries",
+        "models-3d",
+        "crosswise"
+      ],
+      "versions": [
+        {
+          "version": "5.0.0",
+          "status": "stable",
+          "kicad_version": "9.0",
+          "download_sha256": "a588d17eaab6dd29534e75df03c6c0a6a147f08a716570b57e123c75297f584f",
+          "download_size": 219387,
+          "download_url": "https://raw.githubusercontent.com/Crosswise-nordic/cwn-kicad-libmgr/main/pcm/cwn-library-manager-5.0.0.zip",
+          "install_size": 293151
+        }
+      ]
+    }
+  ]
+}

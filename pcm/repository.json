@@ -1,0 +1,16 @@
+{
+  "$schema": "https://go.kicad.org/pcm/schemas/v1#/definitions/Repository",
+  "name": "CrossWise Nordic KiCad repository",
+  "maintainer": {
+    "name": "CrossWise Nordic",
+    "contact": {
+      "web": "https://www.crosswisenordic.com"
+    }
+  },
+  "packages": {
+    "url": "https://raw.githubusercontent.com/Crosswise-nordic/cwn-kicad-libmgr/main/pcm/packages.json",
+    "sha256": "0e9d1b8b0aec3a930fd935263b0ee7d60e502ff609b6f5ec8e174b1694bbfa71",
+    "update_timestamp": 1796898173,
+    "update_time_utc": "2026-12-10 10:22:53"
+  }
+}
