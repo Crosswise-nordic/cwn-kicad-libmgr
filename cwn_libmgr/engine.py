@@ -45,7 +45,7 @@ class Engine:
         return rows
 
     def pc_status(self) -> dict:
-        vars_ = kicad_config.read_env_vars(self.ver)
+        vars_ = kicad_config.effective_env_vars(self.ver, [catalog.PARTS_VAR, "KICAD_USER_TEMPLATE_DIR"])
         fp = kicad_config.read_lib_table(paths.kicad_cfg_dir(self.ver) / "fp-lib-table")
         managed = [e for e in fp if e.get("descr", "").startswith(kicad_config.TAG)]
         return {"parts_var": vars_.get(catalog.PARTS_VAR), "templates": vars_.get("KICAD_USER_TEMPLATE_DIR"),

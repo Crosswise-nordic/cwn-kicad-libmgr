@@ -158,6 +158,33 @@ def read_env_vars(version: str) -> dict:
         return {}
 
 
+def read_user_env(names) -> dict:
+    """Values from the Windows user environment (HKCU\\Environment)."""
+    out = {}
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as k:
+            for n in names:
+                try:
+                    out[n] = winreg.QueryValueEx(k, n)[0]
+                except FileNotFoundError:
+                    pass
+    except Exception:
+        pass
+    return out
+
+
+def effective_env_vars(version: str, names=()) -> dict:
+    """What KiCad will see: its own variables, overridden by the Windows environment.
+
+    KiCad drops variables from kicad_common.json when it closes if they are also set in
+    Windows, so the file alone doesn't tell whether the PC is set up.
+    """
+    vals = read_env_vars(version)
+    vals.update(read_user_env(set(names) | set(vals)))
+    return vals
+
+
 def set_env_vars(version: str, values: dict, remove: list = (), log=print) -> int:
     """Write path variables into kicad_common.json AND the Windows user environment.
 

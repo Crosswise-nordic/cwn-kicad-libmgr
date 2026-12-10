@@ -30,13 +30,13 @@
       ],
       "versions": [
         {
-          "version": "5.0.2",
+          "version": "5.0.3",
           "status": "stable",
           "kicad_version": "9.0",
-          "download_sha256": "c5f401d4e4edf9d83607d162b29873c1399b1c11a953ac73ac8ca487075b3d82",
-          "download_size": 223443,
-          "download_url": "https://raw.githubusercontent.com/Crosswise-nordic/cwn-kicad-libmgr/main/pcm/cwn-library-manager-5.0.2.zip",
-          "install_size": 304986
+          "download_sha256": "5db142319b5575ab497e328412b6d77dd0b173e2a9b17f0af524252c6e5355fd",
+          "download_size": 223702,
+          "download_url": "https://raw.githubusercontent.com/Crosswise-nordic/cwn-kicad-libmgr/main/pcm/cwn-library-manager-5.0.3.zip",
+          "install_size": 305906
         }
       ]
     }
