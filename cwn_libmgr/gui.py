@@ -9,7 +9,7 @@ from pathlib import Path
 
 import wx
 
-from . import APP_NAME, VERSION, catalog, github, health, importer, paths
+from . import APP_NAME, VERSION, catalog, github, health, importer, parts, paths, projects
 from .engine import Engine
 
 # CrossWise Nordic design system tokens (light theme)
@@ -143,7 +143,9 @@ class Frame(wx.Frame):
 
         self.nb = wx.Notebook(p)
         self.nb.AddPage(self._libraries_page(self.nb), "Libraries")
+        self.nb.AddPage(self._parts_page(self.nb), "Part data")
         self.nb.AddPage(self._cleanup_page(self.nb), "Clean up")
+        self.nb.AddPage(self._projects_page(self.nb), "Projects")
         self.nb.AddPage(self._pc_page(self.nb), "This PC")
         v.Add(self.nb, 3, wx.EXPAND | wx.LEFT | wx.RIGHT, 16)
 
@@ -232,12 +234,64 @@ class Frame(wx.Frame):
         b = wx.Button(pg, label="Check 3D models (no changes)")
         b.Bind(wx.EVT_BUTTON, self._on_check_models)
         r.Add(b, 0, wx.RIGHT, 6)
-        b = wx.Button(pg, label="Fix 3D paths in boards…")
-        b.SetToolTip("Repairs 3D model paths inside existing .kicad_pcb files, e.g. boards made on an older PC. "
-                     "Shows what it will change first; originals are backed up.")
-        b.Bind(wx.EVT_BUTTON, self._on_fix_boards)
-        r.Add(b, 0, wx.RIGHT, 6)
         s.Add(r, 0, wx.ALL, 6)
+        pg.SetSizer(s)
+        return pg
+
+    def _parts_page(self, parent):
+        pg = wx.Panel(parent)
+        pg.SetBackgroundColour(C["bg"])
+        s = wx.BoxSizer(wx.VERTICAL)
+        hint = muted(wx.StaticText(pg, label=(
+            "Checks our own libraries (CrossWise_Parts and the company library): the fields Manufacturer, MPN, "
+            "Datasheet, LCSC and Status, footprints that don't exist, and missing 3D models. Imported parts start "
+            "as Draft. Check footprint and pinout against the datasheet, then mark them Verified.")))
+        hint.Wrap(1000)
+        s.Add(hint, 0, wx.ALL, 6)
+        self.parts_list = wx.ListCtrl(pg, style=wx.LC_REPORT)
+        for i, (name, w) in enumerate([("Library", 170), ("Part", 200), ("Status", 90), ("Problems", 600)]):
+            self.parts_list.InsertColumn(i, name, width=w)
+        self.parts_list.Bind(wx.EVT_LIST_ITEM_ACTIVATED, lambda e: self._on_verify(None))
+        s.Add(self.parts_list, 1, wx.EXPAND | wx.LEFT | wx.RIGHT, 6)
+        r = wx.BoxSizer(wx.HORIZONTAL)
+        b = wx.Button(pg, label="Check part data")
+        b.Bind(wx.EVT_BUTTON, self._on_parts_check)
+        r.Add(b, 0, wx.RIGHT, 6)
+        b = wx.Button(pg, label="Mark as verified…")
+        b.SetToolTip("Select one or more symbols. You can fill in missing fields at the same time.")
+        b.Bind(wx.EVT_BUTTON, self._on_verify)
+        r.Add(b, 0, wx.RIGHT, 6)
+        self.draft_only = wx.CheckBox(pg, label="Show Draft parts only")
+        self.draft_only.Bind(wx.EVT_CHECKBOX, lambda e: self._fill_parts())
+        r.Add(self.draft_only, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, 12)
+        self.parts_summary = muted(wx.StaticText(pg, label=""))
+        r.Add(self.parts_summary, 1, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, 12)
+        s.Add(r, 0, wx.EXPAND | wx.ALL, 6)
+        pg.SetSizer(s)
+        self.part_rows, self.parts_shown = [], []
+        return pg
+
+    def _projects_page(self, parent):
+        pg = wx.Panel(parent)
+        pg.SetBackgroundColour(C["bg"])
+        s = wx.BoxSizer(wx.VERTICAL)
+        for title, text, label, fn in [
+            ("New project", "Copies a CrossWise template, names the files after your project and writes a KiCad "
+             ".gitignore. Keep projects in Git, outside OneDrive and SharePoint.", "New project…",
+             self._on_new_project),
+            ("3D paths in existing boards", "Repairs 3D model paths inside .kicad_pcb files, e.g. boards made on an "
+             "older PC or KiCad version. Shows what it will change and asks first; originals are backed up.",
+             "Fix 3D paths in boards…", self._on_fix_boards)]:
+            h = wx.StaticText(pg, label=title)
+            h.SetFont(ui_font(11, bold=True))
+            h.SetForegroundColour(C["ink_heading"])
+            s.Add(h, 0, wx.LEFT | wx.RIGHT | wx.TOP, 12)
+            d = muted(wx.StaticText(pg, label=text))
+            d.Wrap(900)
+            s.Add(d, 0, wx.LEFT | wx.RIGHT | wx.TOP, 12)
+            b = wx.Button(pg, label=label)
+            b.Bind(wx.EVT_BUTTON, fn)
+            s.Add(b, 0, wx.ALL, 12)
         pg.SetSizer(s)
         return pg
 
@@ -641,7 +695,7 @@ class Frame(wx.Frame):
             self.clean_list.SetItem(i, 2, health.human(f["size"]))
             self.clean_list.SetItem(i, 3, f["detail"])
             self.clean_list.CheckItem(i, f["default"])
-        self.nb.SetSelection(1)
+        self.nb.SetSelection(2)
 
     def _on_clean_apply(self, _e):
         picked = [f for i, f in enumerate(self.findings) if self.clean_list.IsItemChecked(i)]
@@ -655,13 +709,99 @@ class Frame(wx.Frame):
             return
 
         def job():
-            health.recycle([f["path"] for f in picked])
+            health.recycle([f["path"] for f in picked], self.root)
             self.log(f"Moved {len(picked)} item(s) to the Recycle Bin.", "ok")
             self.findings = health.scan(self.root, self.engine().catalog())
         self.run(job, done=self._fill_cleanup)
 
     def _on_check_models(self, _e):
         self.run(lambda: self.engine().fix_models(dry_run=True))
+
+    # ── events: part data ────────────────────────────────────────────────────
+
+    def _on_parts_check(self, _e):
+        def job():
+            self.log("\n== Part data ==", "head")
+            targets = parts.default_targets(self.root)
+            if not targets:
+                self.log("  No own libraries found (CrossWise_Parts or the company library).", "warn")
+            self.part_rows = parts.scan(self.root, self.ver, targets)
+            self.log("  " + parts.summary(self.part_rows), "ok")
+        self.run(job, done=self._fill_parts)
+
+    def _fill_parts(self):
+        rows = self.part_rows
+        if self.draft_only.GetValue():
+            rows = [r for r in rows if r["status"].lower() == parts.DRAFT.lower()]
+        rows = sorted(rows, key=lambda r: (r["kind"] != "symbol", r["status"].lower() != "draft", r["lib"], r["name"]))
+        self.parts_shown = rows
+        self.parts_list.DeleteAllItems()
+        for i, r in enumerate(rows):
+            self.parts_list.InsertItem(i, r["lib"])
+            self.parts_list.SetItem(i, 1, r["name"] if r["kind"] == "symbol" else f"{r['name']} (footprint)")
+            self.parts_list.SetItem(i, 2, r["status"] or "-")
+            self.parts_list.SetItem(i, 3, "; ".join(r["problems"]) or "✓ OK")
+            if r["status"].lower() == parts.DRAFT.lower():
+                self.parts_list.SetItemTextColour(i, C["warning"])
+            elif r["problems"]:
+                self.parts_list.SetItemTextColour(i, C["danger"])
+            if i % 2:
+                self.parts_list.SetItemBackgroundColour(i, C["surface"])
+        self.parts_summary.SetLabel(parts.summary(self.part_rows) if self.part_rows else "")
+        self.nb.SetSelection(1)
+
+    def _on_verify(self, _e):
+        sel, i = [], self.parts_list.GetFirstSelected()
+        while i != -1:
+            sel.append(self.parts_shown[i])
+            i = self.parts_list.GetNextSelected(i)
+        sel = [r for r in sel if r["kind"] == "symbol"]
+        if not sel:
+            wx.MessageBox("Select one or more symbols in the list first.", APP_NAME, wx.ICON_INFORMATION, self)
+            return
+        with VerifyDialog(self, sel, self.settings.get("verifier_name", os.environ.get("USERNAME", ""))) as dlg:
+            if dlg.ShowModal() != wx.ID_OK:
+                return
+            fields, by = dlg.result()
+        self.settings["verifier_name"] = by or self.settings.get("verifier_name", "")
+        self._save_settings()
+
+        def job():
+            by_file = {}
+            for r in sel:
+                by_file.setdefault(r["file"], []).append(r["name"])
+            for f, names in by_file.items():
+                parts.verify(f, names, self.ver, fields, by=by, log=self.log)
+            self.part_rows = parts.scan(self.root, self.ver)
+            self.log("  " + parts.summary(self.part_rows), "ok")
+        self.run(job, done=self._fill_parts)
+
+    # ── events: projects ─────────────────────────────────────────────────────
+
+    def _on_new_project(self, _e):
+        tpls = projects.templates(self.root)
+        if not tpls:
+            wx.MessageBox("No CrossWise templates found in KiCAD_template\\CrossWise_KiCad\\templates.",
+                          APP_NAME, wx.ICON_WARNING, self)
+            return
+        with NewProjectDialog(self, tpls) as dlg:
+            if dlg.ShowModal() != wx.ID_OK:
+                return
+            tpl, name, where, git = dlg.result()
+        if projects.in_onedrive(where) and wx.MessageBox(
+                f"{where} is synced by OneDrive. OneDrive and Git don't work well on the same folder.\n\n"
+                "Create the project there anyway?", APP_NAME, wx.YES_NO | wx.ICON_WARNING, self) != wx.YES:
+            return
+        try:
+            dest = projects.create(tpls[tpl], name, Path(where), git, log=self.log)
+        except Exception as e:
+            wx.MessageBox(str(e), APP_NAME, wx.ICON_WARNING, self)
+            return
+        self.settings["projects_dir"] = str(where)
+        self._save_settings()
+        if wx.MessageBox(f"Created {dest}.\n\nOpen the folder?", APP_NAME, wx.YES_NO | wx.ICON_INFORMATION,
+                         self) == wx.YES:
+            os.startfile(dest)
 
     def _on_fix_boards(self, _e):
         start = self.settings.get("boards_folder") or str(paths.find_share_root() or self.root.parent)
@@ -754,6 +894,96 @@ class GithubDialog(wx.Dialog):
         if self.prefix.GetValue().strip():
             e["prefix"] = self.prefix.GetValue().strip()
         return e
+
+
+class VerifyDialog(wx.Dialog):
+    """Mark symbols Verified; optionally fill in missing fields at the same time."""
+
+    def __init__(self, parent, rows, who):
+        super().__init__(parent, title="Mark as verified")
+        s = wx.BoxSizer(wx.VERTICAL)
+        names = ", ".join(r["name"] for r in rows[:6]) + (" …" if len(rows) > 6 else "")
+        t = wx.StaticText(self, label=f"{len(rows)} part(s): {names}")
+        t.SetFont(ui_font(10, bold=True))
+        s.Add(t, 0, wx.ALL, 10)
+        s.Add(wx.StaticText(self, label="Only mark parts verified after checking footprint and pinout against "
+                                        "the datasheet."), 0, wx.LEFT | wx.RIGHT, 10)
+        g = wx.FlexGridSizer(2, 8, 8)
+        g.AddGrowableCol(1)
+        self.fields = {}
+        for f in ("Manufacturer", "MPN", "Datasheet", "LCSC"):
+            vals = {r["fields"].get(f, "").strip() for r in rows}
+            single = len(rows) == 1
+            val = next(iter(vals)) if single else ""
+            if val in parts.EMPTY:
+                val = ""
+            g.Add(wx.StaticText(self, label=f), 0, wx.ALIGN_CENTER_VERTICAL)
+            c = wx.TextCtrl(self, value=val, size=(380, -1))
+            if not single:
+                c.SetHint("leave empty to keep each part's own value")
+            g.Add(c, 1, wx.EXPAND)
+            self.fields[f] = (c, val)
+        s.Add(g, 0, wx.EXPAND | wx.ALL, 10)
+        self.record = wx.CheckBox(self, label="Record who verified it and when (Verified_By, Verified_Date)")
+        self.record.SetValue(True)
+        s.Add(self.record, 0, wx.LEFT | wx.RIGHT, 10)
+        row = wx.BoxSizer(wx.HORIZONTAL)
+        row.Add(wx.StaticText(self, label="Verified by"), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
+        self.who = wx.TextCtrl(self, value=who, size=(200, -1))
+        row.Add(self.who)
+        s.Add(row, 0, wx.ALL, 10)
+        s.Add(self.CreateButtonSizer(wx.OK | wx.CANCEL), 0, wx.EXPAND | wx.ALL, 10)
+        self.FindWindowById(wx.ID_OK).SetLabel("Mark verified")
+        self.SetSizerAndFit(s)
+
+    def result(self):
+        # only fields the user actually changed or filled in
+        out = {f: c.GetValue().strip() for f, (c, orig) in self.fields.items()
+               if c.GetValue().strip() and c.GetValue().strip() != orig}
+        return out, (self.who.GetValue().strip() if self.record.GetValue() else "")
+
+
+class NewProjectDialog(wx.Dialog):
+    def __init__(self, parent, tpls):
+        super().__init__(parent, title="New KiCad project")
+        s = wx.BoxSizer(wx.VERTICAL)
+        g = wx.FlexGridSizer(2, 8, 8)
+        g.AddGrowableCol(1)
+        g.Add(wx.StaticText(self, label="Template"), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.tpl = wx.Choice(self, choices=list(tpls))
+        self.tpl.SetSelection(0)
+        g.Add(self.tpl, 1, wx.EXPAND)
+        g.Add(wx.StaticText(self, label="Project name"), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.name = wx.TextCtrl(self, size=(320, -1))
+        g.Add(self.name, 1, wx.EXPAND)
+        g.Add(wx.StaticText(self, label="Create in"), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.where = wx.DirPickerCtrl(self, path=str(projects.default_location()),
+                                      style=wx.DIRP_USE_TEXTCTRL | wx.DIRP_SMALL)
+        g.Add(self.where, 1, wx.EXPAND)
+        s.Add(g, 0, wx.EXPAND | wx.ALL, 10)
+        self.git = wx.CheckBox(self, label="Make it a Git repository (git init)")
+        self.git.SetValue(projects.git_exe() is not None)
+        self.git.Enable(projects.git_exe() is not None)
+        s.Add(self.git, 0, wx.LEFT | wx.RIGHT, 10)
+        s.Add(muted(wx.StaticText(self, label="The project gets its own folder named after it.")), 0, wx.ALL, 10)
+        s.Add(self.CreateButtonSizer(wx.OK | wx.CANCEL), 0, wx.EXPAND | wx.ALL, 10)
+        self.FindWindowById(wx.ID_OK).SetLabel("Create project")
+        self.Bind(wx.EVT_BUTTON, self._ok, id=wx.ID_OK)
+        self.SetSizerAndFit(s)
+
+    def _ok(self, e):
+        if not projects.NAME_RE.match(self.name.GetValue().strip()):
+            wx.MessageBox("Enter a project name (letters, digits, space, '_', '-' or '.').", APP_NAME,
+                          wx.ICON_INFORMATION, self)
+            return
+        if not self.where.GetPath():
+            wx.MessageBox("Choose a folder for the project.", APP_NAME, wx.ICON_INFORMATION, self)
+            return
+        e.Skip()
+
+    def result(self):
+        return (self.tpl.GetStringSelection(), self.name.GetValue().strip(), self.where.GetPath(),
+                self.git.GetValue())
 
 
 class ImportDialog(wx.Dialog):

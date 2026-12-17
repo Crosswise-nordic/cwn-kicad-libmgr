@@ -21,18 +21,38 @@ def _dir_size(d: Path):
     return total, n
 
 
+def _is_project(d: Path) -> bool:
+    """A KiCad project folder - never reported or removed."""
+    try:
+        return any(e.name.lower().endswith(".kicad_pro") for e in os.scandir(d))
+    except OSError:
+        return False
+
+
 def scan(parts_root: Path, catalog: dict) -> list:
     """Findings: {"kind", "path", "detail", "size", "default"} - default=True means
-    'safe to remove, pre-ticked'."""
+    'safe to remove, pre-ticked'.
+
+    Only looks inside parts_root. .git folders themselves are never reported, and
+    folders holding a KiCad project (*.kicad_pro) are skipped entirely, so a project
+    repository that ends up under the parts folder is left alone.
+    """
     out = []
     lib_folders = {l["folder"].lower() for l in catalog["libraries"]}
+    parts_root = Path(parts_root)
 
     for dp, dirnames, filenames in os.walk(parts_root):
         d = Path(dp)
+        if d != parts_root and _is_project(d):
+            dirnames.clear()
+            continue
         # nested git clones (not the library folder itself)
         for name in list(dirnames):
             sub = d / name
             if name == ".git":
+                dirnames.remove(name)
+                continue
+            if _is_project(sub):
                 dirnames.remove(name)
                 continue
             if (sub / ".git").is_dir() and sub.parent != parts_root:
@@ -52,7 +72,8 @@ def scan(parts_root: Path, catalog: dict) -> list:
     # duplicate footprint folders: same file names + sizes in two places
     sigs = {}
     for dp, dirnames, filenames in os.walk(parts_root):
-        dirnames[:] = [n for n in dirnames if n != ".git" and not (Path(dp) / n / ".git").is_dir()]
+        dirnames[:] = [n for n in dirnames if n != ".git" and not (Path(dp) / n / ".git").is_dir()
+                       and not _is_project(Path(dp) / n)]
         mods = sorted(f for f in filenames if f.lower().endswith(".kicad_mod"))
         if len(mods) < 2:
             continue
@@ -67,6 +88,8 @@ def scan(parts_root: Path, catalog: dict) -> list:
 
     # folders not in the catalog
     for d in sorted(parts_root.iterdir()) if parts_root.is_dir() else []:
+        if d.is_dir() and _is_project(d):
+            continue
         if d.is_dir() and not d.name.startswith((".", "_")) and d.name.lower() not in lib_folders:
             out.append({"kind": "Not in catalog", "path": d, "size": _dir_size(d)[0], "default": False,
                         "detail": "folder is not registered as a library (add it on the Libraries page, or remove it)"})
@@ -76,9 +99,17 @@ def scan(parts_root: Path, catalog: dict) -> list:
     return out
 
 
-def recycle(paths_: list) -> None:
+def recycle(paths_: list, parts_root: Path) -> None:
     """Send files/folders to the Recycle Bin (OneDrive also keeps them in the
-    SharePoint recycle bin for 93 days)."""
+    SharePoint recycle bin for 93 days). Refuses anything outside parts_root, the
+    parts folder itself, .git folders and KiCad project folders."""
+    root = Path(parts_root).resolve()
+    for p in paths_:
+        rp = Path(p).resolve()
+        if root not in rp.parents:
+            raise ValueError(f"Refusing to remove {p}: it is not inside the parts folder {root}")
+        if rp.name.lower() == ".git" or (rp.is_dir() and _is_project(rp)):
+            raise ValueError(f"Refusing to remove {p}: it is a .git folder or a KiCad project")
     import ctypes
     from ctypes import wintypes
 

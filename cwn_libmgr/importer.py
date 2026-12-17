@@ -216,6 +216,7 @@ def _import_parts(zip_path, parts_root, folder, lib, info, kver, log) -> dict:
                     if conv != p:
                         sym_srcs.append(conv)
 
+        from .parts import normalise_import       # late import: parts imports this module
         incoming = {}
         newest = 0
         for s in sym_srcs:
@@ -224,7 +225,8 @@ def _import_parts(zip_path, parts_root, folder, lib, info, kver, log) -> dict:
             newest = max(newest, lib_version(text))
             _h, syms = split_symbol_lib(text)
             for name, block in syms.items():
-                incoming[name] = _link_footprint(block, result["footprints"], fp_nick)
+                # our fields (Manufacturer, MPN, Datasheet, LCSC) from the vendor's, Status = Draft
+                incoming[name] = normalise_import(_link_footprint(block, result["footprints"], fp_nick))
 
         if incoming:
             if sym_file.exists():
@@ -254,7 +256,7 @@ def _import_parts(zip_path, parts_root, folder, lib, info, kver, log) -> dict:
     log(f"  Imported into {lib['folder']}: {len(result['symbols'])} symbol(s), "
         f"{len(result['footprints'])} footprint(s), {len(result['models'])} 3D model(s)", "ok")
     for n in result["symbols"]:
-        log(f"    + symbol {n}")
+        log(f"    + symbol {n} (Status: Draft - check it against the datasheet, then mark it Verified)")
     for n in result["footprints"]:
         log(f"    + footprint {fp_nick}:{n}")
     return result
